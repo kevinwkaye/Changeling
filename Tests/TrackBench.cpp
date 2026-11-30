@@ -42,12 +42,12 @@ static void warm (ChangelingEngine& e, const EngineParams& p)
 }
 
 static Score runOn (const char* name, const std::vector<bench::Note>& notes, const std::vector<float>& in, bool bass, bool poly,
-                    const EngineParams& base, const char* dir)
+                    const EngineParams& base, const char* dir, bool coldStart = false)
 {
     const float sr = 48000.0f;
     ChangelingEngine e; e.prepare (sr);
     EngineParams p = base;
-    warm (e, p);
+    if (! coldStart) warm (e, p);
     p.mode = poly ? ModePoly : ModeMono;
     p.input = bass ? InputBass : InputGuitar;
     p.delayLevel = 0.0f;
@@ -250,6 +250,15 @@ int main (int argc, char** argv)
         for (size_t i = 0; i < in.size(); ++i) in[i] += h[i];
         const auto r = runOn (bass ? "bass+hum" : "lead+hum", notes, in, bass, false, p, nullptr);
         need (pct (r.correct, r.frames) >= 90.0 && r.octave == 0 && r.missedNotes <= 1, bass ? "bass over hum still tracks" : "lead over hum still tracks");
+    }
+    // 0.2.2: already playing when it loads (Kaleidoscope swaps pedals mid-song). Before, the
+    // warm-up learned the bass as the noise floor and nothing played until a rest.
+    {
+        auto notes = bench::bassLine();
+        double len = 0; for (auto& n : notes) len = std::max (len, n.end);
+        const auto r = runOn ("bass-cold", notes, bench::render (notes, 48000.0f, len + 1.0, true, 0.25f), true, false, p, nullptr, true);
+        std::printf ("bass cold      right %5.1f%%  missed %d/%d\n", pct (r.correct, r.frames), r.missedNotes, r.truthNotes);
+        need (pct (r.correct, r.frames) >= 90.0 && r.missedNotes <= 1, "bass played from the moment it loads still tracks");
     }
     std::printf (failures == 0 ? "All passed\n" : "%d FAILED\n", failures);
     return failures == 0 ? 0 : 1;

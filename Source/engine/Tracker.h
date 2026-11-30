@@ -99,6 +99,19 @@ public:
         if (warmup > 0)
         {
             --warmup;
+            // 0.2.2: playing while it loads isn't noise. A clear pluck ends the warm-up with
+            // the floor it started with, so the first notes are heard. Before, a bass already
+            // playing set the floor at its own level and nothing triggered until a rest.
+            const float before0 = riseRing[(size_t) riseAt];
+            riseRing[(size_t) riseAt] = envFast;
+            riseAt = (riseAt + 1) % kRise;
+            if (envFast > 0.06f && envFast > before0 * 2.0f && envFast > envSlow * 1.8f)
+            {
+                warmup = 0;
+                noiseFloor = std::min (noiseFloor, 0.004f);
+                gate = noiseFloor * 3.5f;
+                return Event::None;
+            }
             noiseFloor += (envFast - noiseFloor) * 0.01f;
             noiseFloor = std::max (1.0e-5f, std::min (0.05f, noiseFloor));
             gate = noiseFloor * 3.5f;
@@ -185,6 +198,15 @@ private:
         const float before = riseRing[(size_t) riseAt];
         riseRing[(size_t) riseAt] = envFast;
         riseAt = (riseAt + 1) % kRise;
+        // 0.2.2: a clear pluck the gate is too high to hear means the floor crept up under
+        // continuous playing (it only falls when the level drops below it, which legato bass
+        // never does). Hum and hiss never pluck, so pull the floor down under the pluck.
+        if (refractory == 0 && envFast > 1.0e-3f && envFast <= gate * 1.5f && envFast > envSlow * ratio && envFast > before * 1.25f
+            && envFast > humMemory * 2.5f)
+        {
+            noiseFloor = std::max (1.0e-5f, std::min (noiseFloor, envFast * 0.12f));
+            gate = std::max (2.0e-4f, std::max (noiseFloor * 3.5f, humMemory * 2.0f));
+        }
         if (refractory == 0 && envFast > gate * 1.5f && envFast > envSlow * ratio + gate * 0.5f && envFast > before * 1.25f)
         {
             onsetPending = true;
